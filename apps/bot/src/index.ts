@@ -28,7 +28,19 @@ const bot = new Bot(BOT_TOKEN);
 
 // /start или /start <параметр> — например, ссылка-приглашение в комнату
 bot.command('start', async (ctx) => {
-  const keyboard = playButton(cleanParam(ctx.match));
+  const param = cleanParam(ctx.match);
+  const keyboard = playButton(param);
+
+  // Пришёл по приглашению в комнату — говорим прямо, куда нажать
+  if (param && !param.startsWith('ref_') && keyboard) {
+    await ctx.reply(
+      '🃏 Тебя позвали в комнату «Мем-батла»!\n\n' +
+        '👇 Нажми кнопку «Войти в комнату» прямо под этим сообщением',
+      { reply_markup: keyboard },
+    );
+    return;
+  }
+
   await ctx.reply(
     'Привет! Это «Мем-батл» 🃏\n\n' +
       'Собирай колоду мемов, зови друзей и выясняйте, чей мем смешнее.' +
