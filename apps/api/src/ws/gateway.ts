@@ -121,6 +121,7 @@ export const createGateway = () => {
 
           const result =
             msg.type === 'room.start' ? await room.start(user.id)
+            : msg.type === 'room.addBots' ? await room.addBotsNow(user.id)
             : msg.type === 'game.play' ? await room.play(user.id, msg.cardId)
             : await room.vote(user.id, msg.playId);
           if (!result.ok) fail(result.error);

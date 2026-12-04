@@ -52,6 +52,7 @@ export type Timings = {
   abandonGrace: number;
   botMinDelay: number;
   botMaxDelay: number;
+  botFill: number; // через сколько добавить ботов, если не набралось игроков
 };
 
 const DEFAULT_TIMINGS: Timings = {
@@ -62,7 +63,11 @@ const DEFAULT_TIMINGS: Timings = {
   abandonGrace: GAME.ABANDON_GRACE_SECONDS * 1000,
   botMinDelay: 1500,
   botMaxDelay: 5000,
+  botFill: GAME.BOT_FILL_SECONDS * 1000,
 };
+
+// Имена ботов — чтобы за столом было веселее
+const BOT_NAMES = ['Бот Мемыч', 'Бот Кеша', 'Бот Шлёпа', 'Бот Пельмень', 'Бот Котлета', 'Бот Чебурек'];
 
 export type GameRoomDeps = {
   store: GameStore;
@@ -89,6 +94,8 @@ export class GameRoom {
   private situationPool: Situation[] = [];
   private phaseTimer?: NodeJS.Timeout;
   private abandonTimer?: NodeJS.Timeout;
+  private botFillTimer?: NodeJS.Timeout;
+  botFillAt: number | null = null; // когда добавим ботов (для таймера в лобби)
   private botTimers = new Set<NodeJS.Timeout>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly t: Timings;
@@ -104,6 +111,8 @@ export class GameRoom {
     this.hostUserId = hostUserId;
     this.t = { ...DEFAULT_TIMINGS, ...deps.timings };
     this.random = deps.random ?? Math.random;
+    // Комнату создали, но никто так и не зашёл — закроется сама
+    this.checkAbandon();
   }
 
   // Все действия выполняются строго по очереди — так не бывает гонок,
@@ -150,10 +159,15 @@ export class GameRoom {
 
       if (this.status === 'FINISHED') return err('Эта игра уже закончилась');
       if (this.status !== 'LOBBY') return err('Игра уже идёт — дождись следующей');
+      // Живой игрок вытесняет бота: боты только добивают стол до минимума
+      const bot = this.players.findLast((p) => p.isBot);
+      if (bot && this.players.length >= GAME.MIN_PLAYERS) {
+        this.players = this.players.filter((p) => p !== bot);
+        await this.deps.store.removePlayer(bot.id);
+      }
       if (this.players.length >= GAME.MAX_PLAYERS) return err('Комната заполнена');
 
-      const taken = new Set(this.players.map((p) => p.seat));
-      const seat = [...Array(GAME.MAX_PLAYERS).keys()].find((s) => !taken.has(s))!;
+      const seat = this.freeSeat();
       const id = await this.deps.store.addPlayer(this.id, { userId: user.id, seat, isBot: false });
       this.players.push({
         id, userId: user.id, name: user.name, photoUrl: user.photoUrl,
@@ -164,7 +178,64 @@ export class GameRoom {
 
       if (!this.hostUserId || !this.player(this.hostUserId)) await this.setHost(user.id);
       this.cancelAbandon();
+      this.updateBotFill();
       this.changed();
+      return ok;
+    });
+  }
+
+  private freeSeat() {
+    const taken = new Set(this.players.map((p) => p.seat));
+    return [...Array(GAME.MAX_PLAYERS).keys()].find((s) => !taken.has(s))!;
+  }
+
+  // ── Боты на пустых местах ──────────────────────────────────
+
+  // В лобби меньше минимума — запускаем отсчёт; набралось — отменяем
+  private updateBotFill() {
+    const needBots = this.status === 'LOBBY' && this.players.length < GAME.MIN_PLAYERS;
+    if (!needBots) {
+      clearTimeout(this.botFillTimer);
+      this.botFillTimer = undefined;
+      this.botFillAt = null;
+      return;
+    }
+    if (this.botFillTimer) return;
+    this.botFillAt = Date.now() + this.t.botFill;
+    this.botFillTimer = setTimeout(() => {
+      this.botFillTimer = undefined;
+      this.botFillAt = null;
+      void this.run(() => this.fillWithBots());
+    }, this.t.botFill);
+  }
+
+  private async fillWithBots() {
+    if (this.status !== 'LOBBY') return;
+    while (this.players.length < GAME.MIN_PLAYERS) {
+      const usedNames = new Set(this.players.map((p) => p.name));
+      const name = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Бот ${this.players.length + 1}`;
+      const seat = this.freeSeat();
+      const id = await this.deps.store.addPlayer(this.id, { userId: null, seat, isBot: true, botName: name });
+      this.players.push({
+        id, userId: null, name, photoUrl: null,
+        isBot: true, controlledByBot: false, connected: true, seat, score: 0,
+        hand: [], drawPile: [], discard: [],
+      });
+    }
+    this.players.sort((a, b) => a.seat - b.seat);
+    this.updateBotFill();
+    this.changed();
+  }
+
+  // Хозяин не хочет ждать — «Добавить ботов» сразу
+  addBotsNow(userId: string): Promise<ActionResult> {
+    return this.run(async () => {
+      if (userId !== this.hostUserId) return err('Добавить ботов может только хозяин');
+      if (this.status !== 'LOBBY') return err('Игра уже началась');
+      if (this.players.length >= GAME.MIN_PLAYERS) return err('Игроков уже достаточно');
+      clearTimeout(this.botFillTimer);
+      this.botFillTimer = undefined;
+      await this.fillWithBots();
       return ok;
     });
   }
@@ -220,6 +291,7 @@ export class GameRoom {
       const next = this.humans.find((h) => h.connected) ?? this.humans[0]!;
       await this.setHost(next.userId!);
     }
+    this.updateBotFill();
     this.changed();
   }
 
@@ -251,6 +323,7 @@ export class GameRoom {
       if (this.situations.length === 0) return err('Нет карт ситуаций');
 
       this.status = 'PLAYING';
+      this.updateBotFill(); // отменяет отсчёт ботов
       await this.deps.store.updateRoom(this.id, { status: 'PLAYING', startedAt: new Date() });
       await this.startRound();
       return ok;
@@ -509,6 +582,7 @@ export class GameRoom {
 
   private async close(status: RoomStatus) {
     clearTimeout(this.phaseTimer);
+    clearTimeout(this.botFillTimer);
     this.cancelAbandon();
     this.clearBotTimers();
     for (const p of this.players) clearTimeout(p.leaveTimer);
@@ -521,6 +595,7 @@ export class GameRoom {
   // Остановить все таймеры (при выключении сервера)
   dispose() {
     clearTimeout(this.phaseTimer);
+    clearTimeout(this.botFillTimer);
     this.cancelAbandon();
     this.clearBotTimers();
     for (const p of this.players) clearTimeout(p.leaveTimer);
@@ -580,6 +655,7 @@ export class GameRoom {
       },
       hand: me?.hand ?? [],
       winnerIds: this.winnerIds,
+      botFillAt: this.botFillAt,
       serverNow: Date.now(),
     };
   }

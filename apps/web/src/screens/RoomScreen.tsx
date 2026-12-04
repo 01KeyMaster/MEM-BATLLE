@@ -87,16 +87,33 @@ const Lobby = ({ room, state, onLeave }: PhaseProps & { onLeave: () => void }) =
 
       <PlayerList state={state} />
 
+      {state.botFillAt && (
+        <BotCountdown at={state.botFillAt} clockOffset={room.clockOffset} />
+      )}
+
       {me?.isHost ? (
-        <PrimaryButton
-          disabled={missing > 0}
-          onClick={() => {
-            haptic('heavy');
-            room.send({ type: 'room.start' });
-          }}
-        >
-          {missing > 0 ? `Нужно ещё ${missing} — позови друзей` : '🚀 Начать игру'}
-        </PrimaryButton>
+        <>
+          <PrimaryButton
+            disabled={missing > 0}
+            onClick={() => {
+              haptic('heavy');
+              room.send({ type: 'room.start' });
+            }}
+          >
+            {missing > 0 ? `Нужно ещё ${missing} — позови друзей` : '🚀 Начать игру'}
+          </PrimaryButton>
+          {missing > 0 && (
+            <button
+              onClick={() => {
+                haptic();
+                room.send({ type: 'room.addBots' });
+              }}
+              className="w-full rounded-2xl bg-bg-secondary py-3 font-semibold"
+            >
+              🤖 Не ждать — добавить ботов
+            </button>
+          )}
+        </>
       ) : (
         <p className="text-center text-hint">Ждём, когда хозяин начнёт игру…</p>
       )}
@@ -105,6 +122,22 @@ const Lobby = ({ room, state, onLeave }: PhaseProps & { onLeave: () => void }) =
         Выйти из комнаты
       </button>
     </>
+  );
+};
+
+// Отсчёт до появления ботов в лобби
+const BotCountdown = ({ at, clockOffset }: { at: number; clockOffset: number }) => {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    const tick = () => setLeft(Math.max(0, Math.ceil((at - Date.now() - clockOffset) / 1000)));
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [at, clockOffset]);
+  return (
+    <p className="text-center text-sm text-hint">
+      Если никто не зайдёт, через {left} сек за стол сядут боты 🤖
+    </p>
   );
 };
 

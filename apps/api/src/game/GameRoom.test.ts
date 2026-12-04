@@ -206,3 +206,66 @@ test('партия до победы с ботами за всех', async () =>
   long.room.dispose();
   void log;
 });
+
+// ── Этап 5: боты на пустых местах ──────────────────────────────
+
+const botTimings = { play: 50, vote: 50, results: 5, lobbyGrace: 30, abandonGrace: 60_000, botMinDelay: 1, botMaxDelay: 3, botFill: 40 };
+
+test('не набралось 3 игрока за отведённое время — добавляются боты', async () => {
+  const { room } = makeRoom({ timings: botTimings });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  assert.ok(room.snapshotFor('u1').botFillAt, 'в лобби идёт отсчёт');
+  await sleep(80);
+  const s = room.snapshotFor('u1');
+  assert.equal(s.players.length, 3);
+  assert.equal(s.players.filter((p) => p.isBot).length, 2);
+  assert.equal(s.botFillAt, null);
+  room.dispose();
+});
+
+test('живой игрок вытесняет бота', async () => {
+  const { room } = makeRoom({ timings: botTimings });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await sleep(80);
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null });
+  const s = room.snapshotFor('u1');
+  assert.equal(s.players.length, 3);
+  assert.equal(s.players.filter((p) => p.isBot).length, 1);
+  room.dispose();
+});
+
+test('хозяин может добавить ботов сразу, другой игрок — нет', async () => {
+  const { room } = makeRoom({ timings: { ...botTimings, botFill: 60_000 } });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null });
+  assert.equal((await room.addBotsNow('u2')).ok, false);
+  assert.equal((await room.addBotsNow('u1')).ok, true);
+  assert.equal(room.snapshotFor('u1').players.length, 3);
+  room.dispose();
+});
+
+test('один человек с ботами доигрывает партию до победы', async () => {
+  const { room, log } = makeRoom({ timings: botTimings }, 2);
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.addBotsNow('u1');
+  assert.equal((await room.start('u1')).ok, true);
+  // Человек всегда кладёт первую карту и голосует за первую чужую
+  for (let i = 0; i < 200 && room.status !== 'FINISHED'; i++) {
+    const s = room.snapshotFor('u1');
+    if (s.round?.phase === 'PLAYING' && !s.round.myPlayCardId) await room.play('u1', s.hand[0]!.id);
+    if (s.round?.phase === 'VOTING' && !s.round.myVotePlayId) {
+      const other = s.round.plays.find((p) => !p.mine);
+      if (other) await room.vote('u1', other.playId);
+    }
+    await sleep(10);
+  }
+  assert.equal(room.status, 'FINISHED');
+  assert.equal(log.gameEnds.length, 1);
+  room.dispose();
+});
+
+test('пустую комнату, в которую никто не зашёл, закрываем', async () => {
+  const { isClosed } = makeRoom({ timings: { ...botTimings, abandonGrace: 30 } });
+  await sleep(60);
+  assert.equal(isClosed(), true);
+});
