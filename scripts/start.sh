@@ -53,6 +53,10 @@ echo "готово"
 # 6. Карты
 step "6/7 Загружаю карты"
 pnpm --silent db:seed 2>&1 | grep -E '✅|❌' || true
+# Пример «cats» теперь живёт в боте — нетронутую копию примера убираем, чтобы не создавала пак заново
+if [ -d content/packs/cats ] && diff -rq content/packs/cats content-example/packs/cats >/dev/null 2>&1; then
+  rm -rf content/packs/cats
+fi
 if [ -d content/packs ]; then pnpm --silent content:import || echo "⚠️  В твоих паках есть ошибки — см. выше"; fi
 
 # 7. Запуск

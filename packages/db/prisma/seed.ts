@@ -1,4 +1,4 @@
-// Seed: базовый бесплатный пак + демо-платный пак с картинками-заглушками.
+// Seed: базовый бесплатный пак с картинками-заглушками (остальные паки создаёт админ через бота).
 // Запуск: pnpm db:seed. Можно запускать повторно: создаёт только то, чего ещё нет.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -68,21 +68,6 @@ const BASE_SITUATIONS = [
   'Когда отпуск закончился, а ты не отдохнул',
   'Когда в 23:59 вспомнил про задание',
   'Когда тебя добавили в чат «Родители класса»',
-];
-
-const DEMO_MEMES: { text: string; rarity: Rarity }[] = [
-  { text: 'Созвон, который мог быть письмом', rarity: Rarity.COMMON },
-  { text: 'Ответь всем', rarity: Rarity.COMMON },
-  { text: 'Кофе номер пять', rarity: Rarity.COMMON },
-  { text: 'Принтер снова сломался', rarity: Rarity.COMMON },
-  { text: 'Пятничный деплой', rarity: Rarity.RARE },
-  { text: 'Отпуск одобрен', rarity: Rarity.RARE },
-  { text: 'Босс в отпуске', rarity: Rarity.LEGENDARY },
-];
-
-const DEMO_SITUATIONS = [
-  'Когда совещание продлили ещё на час',
-  'Когда коллега жарит рыбу в офисной микроволновке',
 ];
 
 // ── Генерация SVG-заглушек ──────────────────────────────────
@@ -187,26 +172,6 @@ const main = async () => {
   await upsertPack(
     { slug: 'base', title: 'Базовый', description: 'Бесплатный пак, есть у всех', priceStars: 0, tier: PackTier.STANDARD, isBase: true, sortOrder: 0 },
     baseCards,
-  );
-
-  // Демо-платный пак — пригодится на этапе магазина
-  const demoCards: CardSeed[] = [];
-  for (const [i, m] of DEMO_MEMES.entries()) {
-    demoCards.push({
-      id: `office-meme-${pad(i)}`,
-      type: CardType.MEME,
-      text: m.text,
-      rarity: m.rarity,
-      imageUrl: await writePlaceholder('office', `meme-${pad(i)}.svg`, m.text, i + 100),
-    });
-  }
-  DEMO_SITUATIONS.forEach((text, i) =>
-    demoCards.push({ id: `office-sit-${pad(i)}`, type: CardType.SITUATION, text }),
-  );
-
-  await upsertPack(
-    { slug: 'office', title: 'Офисные будни', description: 'Демо-пак для теста магазина', priceStars: 50, tier: PackTier.STANDARD, isBase: false, sortOrder: 10 },
-    demoCards,
   );
 
   const [packs, memes, situations] = await Promise.all([

@@ -75,6 +75,7 @@ if (ADMIN_TELEGRAM_ID !== null) {
         { command: 'admin', description: 'Как добавлять карты' },
         { command: 'packs', description: 'Список паков' },
         { command: 'newpack', description: 'Новый пак: /newpack 50 Название' },
+        { command: 'cancel', description: 'Отменить ввод' },
         { command: 'start', description: 'Начать игру' },
       ],
       { scope: { type: 'chat', chat_id: Number(ADMIN_TELEGRAM_ID) } },

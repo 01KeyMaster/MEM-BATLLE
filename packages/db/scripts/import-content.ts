@@ -76,7 +76,7 @@ const TRANSLIT: Record<string, string> = {
 const safeName = (file: string) => {
   const base = path.parse(file).name.toLowerCase();
   const latin = [...base].map((c) => TRANSLIT[c] ?? c).join('');
-  const clean = latin.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  const clean = latin.replace(/[^a-z0-9]+/g, '-').slice(0, 24).replace(/^-+|-+$/g, ''); // короткое: id карты попадает в кнопки бота (лимит 64 байта)
   return clean || `img-${shortHash(base)}`;
 };
 
@@ -121,8 +121,8 @@ const publishImage = async (slug: string, srcPath: string, label: string, square
 
 const importPack = async (slug: string) => {
   const dir = path.join(CONTENT_DIR, 'packs', slug);
-  if (!/^[a-z0-9-]+$/.test(slug)) {
-    fail(slug, 'имя папки — только маленькие латинские буквы, цифры и дефис');
+  if (!/^[a-z0-9-]{1,20}$/.test(slug)) {
+    fail(slug, 'имя папки — до 20 символов: маленькие латинские буквы, цифры и дефис');
     return;
   }
 
@@ -165,6 +165,7 @@ const importPack = async (slug: string) => {
   };
   const memes: MemeEntry[] = [];
   const seenFiles = new Set<string>();
+  const memeDeclared = new Set(data.memes.map((m) => m.file)); // описаны в pack.json явно
   for (const m of data.memes) {
     if (seenFiles.has(m.file)) fail(slug, `мем ${m.file} указан дважды`);
     seenFiles.add(m.file);
@@ -230,7 +231,13 @@ const importPack = async (slug: string) => {
   };
 
   await prisma.$transaction(async (tx) => {
-    const pack = await tx.pack.upsert({ where: { slug }, update: packData, create: { slug, ...packData } });
+    // Правило: папка СОЗДАЁТ пак и карты, а менять их дальше можно в боте.
+    // Поэтому у существующего пака название, цену и «включён ли» не трогаем.
+    const pack = await tx.pack.upsert({
+      where: { slug },
+      update: { ...(iconUrl && { iconUrl }), ...(sponsorLogoUrl && { sponsorLogoUrl }) },
+      create: { slug, ...packData },
+    });
 
     const cards = [
       ...memes.map((m) => ({
@@ -256,8 +263,21 @@ const importPack = async (slug: string) => {
     ];
 
     for (const card of cards) {
-      const fields = { ...card, packId: pack.id, isActive: true };
-      await tx.card.upsert({ where: { id: card.id }, update: fields, create: fields });
+      // У существующей карты обновляем картинку и источник; подпись и редкость — только
+      // если они явно указаны в pack.json. Удалённую в боте карту обратно не включаем.
+      const declared = memes.find((m) => `${slug}--${safeName(m.file)}` === card.id && memeDeclared.has(m.file));
+      await tx.card.upsert({
+        where: { id: card.id },
+        update: {
+          imageUrl: card.imageUrl,
+          source: card.source,
+          license: card.license,
+          author: card.author,
+          ...(declared?.text !== undefined && { text: declared.text }),
+          ...(declared && { rarity: card.rarity }),
+        },
+        create: { ...card, packId: pack.id, isActive: true },
+      });
     }
 
     // Карты, которые убрали из папки, не удаляем (они есть в истории игр), а выключаем.
