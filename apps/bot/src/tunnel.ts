@@ -4,7 +4,7 @@
 // 3) настраивает бота: кнопка «Играть», команды, описание
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { BOT_TOKEN, BOT_USERNAME, ENV_PATH } from './config.ts';
+import { BOT_TOKEN, BOT_USERNAME, ENV_PATH, MINI_APP_SHORT_NAME } from './config.ts';
 import { configureBot } from './setup.ts';
 
 const URL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
@@ -46,6 +46,12 @@ const onOutput = async (chunk: Buffer) => {
     console.log('🤖 Бот настроен: кнопка «Играть», команды, описание');
     console.log(`\n📱 Открой на телефоне @${BOT_USERNAME} → кнопка «Играть» слева от поля ввода`);
     console.log('   Не закрывай этот терминал — без него туннель отключится.\n');
+    if (MINI_APP_SHORT_NAME) {
+      // Адрес Mini App в BotFather через API не меняется — только вручную
+      console.log('⚠️  ВАЖНО: ссылки-приглашения ведут на адрес из BotFather. Обнови его:');
+      console.log(`   @BotFather → /myapps → @${BOT_USERNAME} → ${MINI_APP_SHORT_NAME} → Edit Web App URL`);
+      console.log(`   Вставь: ${url}\n`);
+    }
   } catch (err) {
     console.error('❌ Не удалось настроить бота:', err instanceof Error ? err.message : err);
     console.error('   Проверь BOT_TOKEN в .env');

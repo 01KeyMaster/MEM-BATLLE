@@ -4,11 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Мем-батл</title>
-    <!-- Официальный скрипт Telegram: создаёт window.Telegram.WebApp -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      /* Экран загрузки: виден сразу, ещё до загрузки игры */
+      body { margin: 0; background: #17212b; }
+      #splash {
+        min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 12px; padding: 24px; box-sizing: border-box;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #f5f5f5; text-align: center;
+      }
+      #splash .logo { font-size: 56px; animation: pulse 1.2s ease-in-out infinite; }
+      #splash .hint { color: #8b9aa8; font-size: 14px; max-width: 280px; }
+      @keyframes pulse { 50% { transform: scale(1.12); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React заменит содержимое #root, когда игра загрузится -->
+    <div id="root">
+      <div id="splash">
+        <div class="logo">🃏</div>
+        <div>Загружаем Мем-батл…</div>
+        <div class="hint" id="splash-hint"></div>
+      </div>
+    </div>
+
+    <script>
+      // Если за 15 секунд игра не загрузилась или упала — объясняем, а не показываем пустоту
+      (function () {
+        var show = function (text) {
+          var hint = document.getElementById('splash-hint');
+          if (hint) hint.textContent = text;
+        };
+        setTimeout(function () {
+          show('Долго грузится. Проверь интернет или попробуй закрыть и открыть игру снова.');
+        }, 15000);
+        window.addEventListener('error', function () {
+          show('Не удалось запустить игру. Обнови Telegram до последней версии и попробуй ещё раз.');
+        });
+      })();
+    </script>
+
+    <!-- Официальный скрипт Telegram: создаёт window.Telegram.WebApp.
+         Стоит после экрана загрузки, чтобы тот появился сразу. -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
