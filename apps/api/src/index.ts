@@ -49,6 +49,14 @@ await app.register(fastifyStatic, { root: env.uploadsDir, prefix: '/uploads/' })
 
 app.get('/health', async () => ({ ok: true }));
 
+// Кто-то открыл адрес сервера в браузере — подсказываем, где сама игра
+app.get('/', async (_request, reply) =>
+  reply.type('text/html; charset=utf-8').send(
+    '<p style="font:18px sans-serif;padding:24px">Это сервер API Мем-батла — он работает ✅<br>' +
+      'Сама игра открывается на порту <b>5173</b>: <a href="http://localhost:5173">http://localhost:5173</a></p>',
+  ),
+);
+
 // Игра в реальном времени: /ws (авторизация — первым сообщением)
 await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
 gateway.register(app, { prisma, rooms });
