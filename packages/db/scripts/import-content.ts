@@ -3,15 +3,18 @@
 //         pnpm content:import office     — один пак (по имени папки)
 //
 // Структура пака:
-//   content/packs/<slug>/pack.json       — описание пака и список мемов
+//   content/packs/<slug>/pack.json       — описание пака (мемы перечислять не обязательно)
 //   content/packs/<slug>/situations.txt  — ситуации, по одной на строку (# — комментарий)
-//   content/packs/<slug>/memes/*.webp    — картинки (webp/png/jpg/svg, до 1 МБ)
+//   content/packs/<slug>/memes/*         — картинки мемов (jpg/png/webp/heic/svg, любого размера:
+//                                          скрипт сам обрежет под карту 4:5 и сожмёт)
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import sharp from 'sharp';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { config } from 'dotenv';
 import { z } from 'zod';
+import { GAME } from '@meme/shared';
 import { createPrisma } from '../src/index.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -19,8 +22,11 @@ config({ path: path.join(ROOT, '.env'), quiet: true });
 
 const CONTENT_DIR = path.resolve(ROOT, process.env.CONTENT_DIR ?? 'content');
 const UPLOADS_DIR = path.resolve(ROOT, process.env.UPLOADS_DIR ?? 'uploads');
-const MAX_IMAGE_BYTES = 1024 * 1024;
-const IMAGE_EXT = new Set(['.webp', '.png', '.jpg', '.jpeg', '.svg']);
+const MAX_IMAGE_BYTES = 30 * 1024 * 1024; // исходник; на выходе будет ~50–150 КБ
+const IMAGE_EXT = new Set(['.webp', '.png', '.jpg', '.jpeg', '.heic', '.heif', '.avif', '.gif', '.svg']);
+// Размер карты в игре — 4:5 (чуть вытянутая)
+const CARD_W = 800;
+const CARD_H = 1000;
 
 // ── Формат pack.json ─────────────────────────────────────────
 
@@ -64,11 +70,26 @@ const fail = (pack: string, msg: string) => errors.push(`[${pack}] ${msg}`);
 
 const shortHash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 10);
 
-// Копирует картинку в uploads и возвращает публичный URL
-const publishImage = async (slug: string, srcPath: string, label: string) => {
+// «Кот на диване.jpg» → «kot-na-divane»: имя без пробелов и кириллицы для ссылки и id карты
+const TRANSLIT: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k',
+  л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts',
+  ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+};
+const safeName = (file: string) => {
+  const base = path.parse(file).name.toLowerCase();
+  const latin = [...base].map((c) => TRANSLIT[c] ?? c).join('');
+  const clean = latin.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return clean || `img-${shortHash(base)}`;
+};
+
+// Готовит картинку для игры и возвращает её публичный URL.
+// Фото обрезается по центру до 4:5, уменьшается до 800×1000 и сохраняется в webp.
+// SVG копируется как есть. square=true — для иконок (квадрат 256×256).
+const publishImage = async (slug: string, srcPath: string, label: string, square = false) => {
   const ext = path.extname(srcPath).toLowerCase();
   if (!IMAGE_EXT.has(ext)) {
-    fail(slug, `${label}: формат ${ext} не поддерживается (нужен webp/png/jpg/svg)`);
+    fail(slug, `${label}: формат ${ext} не поддерживается (нужен jpg/png/webp/heic/svg)`);
     return null;
   }
   if (!existsSync(srcPath)) {
@@ -77,14 +98,29 @@ const publishImage = async (slug: string, srcPath: string, label: string) => {
   }
   const { size } = await stat(srcPath);
   if (size > MAX_IMAGE_BYTES) {
-    fail(slug, `${label}: файл ${(size / 1024 / 1024).toFixed(1)} МБ, максимум 1 МБ — сожми его`);
+    fail(slug, `${label}: файл ${(size / 1024 / 1024).toFixed(0)} МБ — слишком большой (максимум 30 МБ)`);
     return null;
   }
   const destDir = path.join(UPLOADS_DIR, 'cards', slug);
   await mkdir(destDir, { recursive: true });
-  const fileName = path.basename(srcPath);
-  await copyFile(srcPath, path.join(destDir, fileName));
-  return `/uploads/cards/${slug}/${fileName}`;
+  const name = safeName(srcPath);
+
+  if (ext === '.svg') {
+    await copyFile(srcPath, path.join(destDir, `${name}.svg`));
+    return `/uploads/cards/${slug}/${name}.svg`;
+  }
+  try {
+    await sharp(srcPath)
+      .rotate() // учитывает поворот фото с телефона
+      .resize(square ? 256 : CARD_W, square ? 256 : CARD_H, { fit: 'cover', position: 'attention' })
+      .webp({ quality: 82 })
+      .toFile(path.join(destDir, `${name}.webp`));
+  } catch (e) {
+    const hint = ext === '.heic' || ext === '.heif' ? ' — сохрани фото как JPG (в «Просмотре»: Файл → Экспортировать)' : '';
+    fail(slug, `${label}: не получилось прочитать картинку${hint} (${e instanceof Error ? e.message : e})`);
+    return null;
+  }
+  return `/uploads/cards/${slug}/${name}.webp`;
 };
 
 // ── Импорт одного пака ──────────────────────────────────────
@@ -122,9 +158,9 @@ const importPack = async (slug: string) => {
   for (const s of situations) if (s.length > 200) fail(slug, `ситуация длиннее 200 символов: «${s.slice(0, 40)}…»`);
 
   // Картинки
-  const iconUrl = data.iconFile ? await publishImage(slug, path.join(dir, data.iconFile), 'иконка') : null;
+  const iconUrl = data.iconFile ? await publishImage(slug, path.join(dir, data.iconFile), 'иконка', true) : null;
   const sponsorLogoUrl = data.sponsor?.logoFile
-    ? await publishImage(slug, path.join(dir, data.sponsor.logoFile), 'логотип спонсора')
+    ? await publishImage(slug, path.join(dir, data.sponsor.logoFile), 'логотип спонсора', true)
     : null;
 
   type MemeEntry = (typeof data.memes)[number] & {
@@ -145,14 +181,42 @@ const importPack = async (slug: string) => {
     memes.push({ ...m, source: source ?? '', license: license ?? '', author: m.author ?? data.defaults.author, imageUrl });
   }
 
-  // Проверка: есть ли в папке memes картинки, которые забыли описать
+  // Картинки, которые лежат в memes/, но не описаны в pack.json, тоже берём:
+  // обычная редкость, без подписи, лицензия — из defaults
   const memesDir = path.join(dir, 'memes');
   if (existsSync(memesDir)) {
-    for (const f of await readdir(memesDir)) {
-      if (IMAGE_EXT.has(path.extname(f).toLowerCase()) && !seenFiles.has(f)) {
-        console.warn(`⚠️  [${slug}] картинка ${f} лежит в memes/, но не описана в pack.json — пропущена`);
+    const files = (await readdir(memesDir)).filter((f) => !f.startsWith('.')).sort();
+    for (const f of files) {
+      if (seenFiles.has(f)) continue;
+      if (!IMAGE_EXT.has(path.extname(f).toLowerCase())) {
+        console.warn(`⚠️  [${slug}] ${f} — не картинка, пропускаю`);
+        continue;
       }
+      const source = data.defaults.source;
+      const license = data.defaults.license;
+      if (!source || !license) {
+        fail(slug, `мем ${f}: заполни "defaults": { "source", "license" } в pack.json`);
+        continue;
+      }
+      const imageUrl = await publishImage(slug, path.join(memesDir, f), `мем ${f}`);
+      memes.push({ file: f, rarity: 'COMMON', source, license, author: data.defaults.author, imageUrl });
     }
+  }
+
+  // Две картинки с одинаковым именем (cat.jpg и cat.png) дали бы одну карту
+  const ids = new Set<string>();
+  for (const m of memes) {
+    const base = safeName(m.file);
+    if (ids.has(base)) fail(slug, `картинки «${m.file}» и ещё одна получают одно имя «${base}» — переименуй одну`);
+    ids.add(base);
+  }
+
+  // Из базового пака собирается колода у новичков и ботов — карт должно хватать
+  if (data.isBase && memes.length < GAME.DECK_SIZE) {
+    fail(slug, `в базовом паке ${memes.length} мемов, а нужно минимум ${GAME.DECK_SIZE}`);
+  }
+  if (data.isBase && situations.length < 10) {
+    fail(slug, `в базовом паке ${situations.length} ситуаций — добавь хотя бы 10`);
   }
 
   if (errors.length > errorsBefore) return; // в этом паке ошибки — в базу не пишем
@@ -176,7 +240,7 @@ const importPack = async (slug: string) => {
 
     const cards = [
       ...memes.map((m) => ({
-        id: `${slug}--${path.parse(m.file).name}`,
+        id: `${slug}--${safeName(m.file)}`,
         type: 'MEME' as const,
         text: m.text ?? null,
         rarity: m.rarity,
@@ -237,4 +301,10 @@ const main = async () => {
   }
 };
 
-main().finally(() => prisma.$disconnect());
+main()
+  .catch((e) => {
+    const unreachable = e instanceof Error && 'code' in e && e.code === 'P1001';
+    console.error(unreachable ? '❌ База данных не запущена — сначала pnpm start или pnpm db:up' : e);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

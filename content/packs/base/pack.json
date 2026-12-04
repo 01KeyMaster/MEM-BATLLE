@@ -1,0 +1,12 @@
+{
+  "title": "Базовый",
+  "description": "Бесплатный пак, есть у всех",
+  "priceStars": 0,
+  "isBase": true,
+  "sortOrder": 0,
+  "defaults": {
+    "source": "Нарисовано мной",
+    "license": "own"
+  },
+  "memes": []
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500">
+  <rect width="400" height="500" rx="24" fill="hsl(1,70%,45%)"/>
+  <circle cx="200" cy="170" r="90" fill="hsl(1,70%,65%)"/>
+  <text x="200" y="195" font-size="80" text-anchor="middle" fill="#fff" font-family="sans-serif">?</text>
+  <text x="200" y="340" font-size="34" font-weight="700" text-anchor="middle" fill="#fff" font-family="sans-serif"><tspan x="200" dy="0">Без</tspan><tspan x="200" dy="44">комментариев</tspan></text>
+</svg>
