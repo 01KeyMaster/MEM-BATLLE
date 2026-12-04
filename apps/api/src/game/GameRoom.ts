@@ -11,6 +11,7 @@ import type { GameStore } from './store.ts';
 import { pickRandom, shuffle, type Random } from './random.ts';
 
 export type RoomUser = { id: string; name: string; photoUrl: string | null };
+export type RoomMode = 'FRIENDS' | 'RANDOM';
 export type Situation = { id: string | null; text: string };
 
 type Player = {
@@ -75,6 +76,8 @@ export type GameRoomDeps = {
   loadSituations: (userIds: string[]) => Promise<Situation[]>;
   onChange: (room: GameRoom) => void;
   onClosed: (room: GameRoom) => void;
+  // FRIENDS — стартует хозяин; RANDOM — игра стартует сама
+  mode?: RoomMode;
   timings?: Partial<Timings>;
   random?: Random;
 };
@@ -100,6 +103,7 @@ export class GameRoom {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly t: Timings;
   private readonly random: Random;
+  readonly mode: RoomMode;
 
   constructor(
     readonly id: string,
@@ -111,6 +115,7 @@ export class GameRoom {
     this.hostUserId = hostUserId;
     this.t = { ...DEFAULT_TIMINGS, ...deps.timings };
     this.random = deps.random ?? Math.random;
+    this.mode = deps.mode ?? 'FRIENDS';
     // Комнату создали, но никто так и не зашёл — закроется сама
     this.checkAbandon();
   }
@@ -137,13 +142,16 @@ export class GameRoom {
 
   // ── Лобби ──────────────────────────────────────────────────
 
-  join(user: RoomUser): Promise<ActionResult> {
+  // reserve: место заняли через подбор, а WebSocket ещё не подключился.
+  // Если игрок так и не придёт — место освободится через lobbyGrace.
+  join(user: RoomUser, { reserve = false } = {}): Promise<ActionResult> {
     return this.run(async () => {
       if (this.status === 'ABANDONED') return err('Комната закрыта');
       const existing = this.player(user.id);
 
       if (existing) {
         // Вернулся (перезагрузил страницу, пропала сеть)
+        if (reserve) return ok;
         clearTimeout(existing.leaveTimer);
         existing.connected = true;
         existing.name = user.name;
@@ -169,15 +177,24 @@ export class GameRoom {
 
       const seat = this.freeSeat();
       const id = await this.deps.store.addPlayer(this.id, { userId: user.id, seat, isBot: false });
-      this.players.push({
+      const player: Player = {
         id, userId: user.id, name: user.name, photoUrl: user.photoUrl,
-        isBot: false, controlledByBot: false, connected: true, seat, score: 0,
+        isBot: false, controlledByBot: false, connected: !reserve, seat, score: 0,
         hand: [], drawPile: [], discard: [],
-      });
+      };
+      this.players.push(player);
       this.players.sort((a, b) => a.seat - b.seat);
+      if (reserve) {
+        player.leaveTimer = setTimeout(() => void this.run(() => this.removeFromLobby(player)), this.t.lobbyGrace);
+      }
 
       if (!this.hostUserId || !this.player(this.hostUserId)) await this.setHost(user.id);
       this.cancelAbandon();
+      // Случайная игра: стол заполнен — начинаем сразу
+      if (this.mode === 'RANDOM' && this.players.length >= GAME.MAX_PLAYERS) {
+        await this.begin();
+        return ok;
+      }
       this.updateBotFill();
       this.changed();
       return ok;
@@ -192,8 +209,12 @@ export class GameRoom {
   // ── Боты на пустых местах ──────────────────────────────────
 
   // В лобби меньше минимума — запускаем отсчёт; набралось — отменяем
+  // В случайной игре это же — таймер автостарта: по нему добиваем ботами и начинаем.
   private updateBotFill() {
-    const needBots = this.status === 'LOBBY' && this.players.length < GAME.MIN_PLAYERS;
+    const needBots =
+      this.status === 'LOBBY' &&
+      this.players.length > 0 &&
+      (this.mode === 'RANDOM' || this.players.length < GAME.MIN_PLAYERS);
     if (!needBots) {
       clearTimeout(this.botFillTimer);
       this.botFillTimer = undefined;
@@ -205,7 +226,10 @@ export class GameRoom {
     this.botFillTimer = setTimeout(() => {
       this.botFillTimer = undefined;
       this.botFillAt = null;
-      void this.run(() => this.fillWithBots());
+      void this.run(async () => {
+        await this.fillWithBots();
+        if (this.mode === 'RANDOM' && this.status === 'LOBBY') await this.begin();
+      });
     }, this.t.botFill);
   }
 
@@ -230,6 +254,7 @@ export class GameRoom {
   // Хозяин не хочет ждать — «Добавить ботов» сразу
   addBotsNow(userId: string): Promise<ActionResult> {
     return this.run(async () => {
+      if (this.mode === 'RANDOM') return err('Боты сядут сами, когда закончится отсчёт');
       if (userId !== this.hostUserId) return err('Добавить ботов может только хозяин');
       if (this.status !== 'LOBBY') return err('Игра уже началась');
       if (this.players.length >= GAME.MIN_PLAYERS) return err('Игроков уже достаточно');
@@ -304,30 +329,41 @@ export class GameRoom {
 
   start(userId: string): Promise<ActionResult> {
     return this.run(async () => {
+      if (this.mode === 'RANDOM') return err('Случайная игра начнётся сама');
       if (userId !== this.hostUserId) return err('Начать игру может только хозяин комнаты');
       if (this.status !== 'LOBBY') return err('Игра уже началась');
       if (this.players.length < GAME.MIN_PLAYERS) {
         return err(`Нужно минимум ${GAME.MIN_PLAYERS} игрока`);
       }
-
-      // Раздаём каждому его собственную колоду
-      for (const p of this.players) {
-        const deck = shuffle(await this.deps.loadDeck(p.userId ?? ''), this.random);
-        p.hand = deck.slice(0, GAME.HAND_SIZE);
-        p.drawPile = deck.slice(GAME.HAND_SIZE);
-        p.discard = [];
-        p.score = 0;
-      }
-      const humanIds = this.humans.map((h) => h.userId!);
-      this.situations = await this.deps.loadSituations(humanIds);
-      if (this.situations.length === 0) return err('Нет карт ситуаций');
-
-      this.status = 'PLAYING';
-      this.updateBotFill(); // отменяет отсчёт ботов
-      await this.deps.store.updateRoom(this.id, { status: 'PLAYING', startedAt: new Date() });
-      await this.startRound();
-      return ok;
+      return this.begin();
     });
+  }
+
+  // Раздача колод и первый раунд (вызывается уже внутри очереди run)
+  private async begin(): Promise<ActionResult> {
+    // Раздаём каждому его собственную колоду
+    for (const p of this.players) {
+      const deck = shuffle(await this.deps.loadDeck(p.userId ?? ''), this.random);
+      p.hand = deck.slice(0, GAME.HAND_SIZE);
+      p.drawPile = deck.slice(GAME.HAND_SIZE);
+      p.discard = [];
+      p.score = 0;
+    }
+    const humanIds = this.humans.map((h) => h.userId!);
+    this.situations = await this.deps.loadSituations(humanIds);
+    if (this.situations.length === 0) return err('Нет карт ситуаций');
+
+    this.status = 'PLAYING';
+    this.updateBotFill(); // отменяет отсчёт ботов
+    await this.deps.store.updateRoom(this.id, { status: 'PLAYING', startedAt: new Date() });
+    // Кто занял место через подбор, но так и не подключился, — за него играет бот
+    for (const p of this.humans.filter((h) => !h.connected)) {
+      clearTimeout(p.leaveTimer);
+      p.controlledByBot = true;
+      await this.deps.store.updatePlayer(p.id, { controlledByBot: true });
+    }
+    await this.startRound();
+    return ok;
   }
 
   // ── Раунд: фаза ходов ──────────────────────────────────────
@@ -615,6 +651,7 @@ export class GameRoom {
     return {
       code: this.code,
       status: this.status,
+      mode: this.mode,
       winScore: this.winScore,
       youId: me?.id ?? '',
       players: this.players.map((p) => ({
@@ -624,7 +661,7 @@ export class GameRoom {
         isBot: p.isBot,
         controlledByBot: p.controlledByBot,
         connected: p.connected,
-        isHost: p.userId !== null && p.userId === this.hostUserId,
+        isHost: this.mode === 'FRIENDS' && p.userId !== null && p.userId === this.hostUserId,
         score: p.score,
         hasPlayed: Boolean(r?.plays.has(p.id)),
         hasVoted: Boolean(r?.votes.has(p.id)),

@@ -59,13 +59,14 @@ export type RoundDto = {
 export type RoomStateDto = {
   code: string;
   status: RoomStatus;
+  mode: 'FRIENDS' | 'RANDOM'; // RANDOM — «Найти игру», стартует сама
   winScore: number;
   youId: string;
   players: PlayerDto[];
   round: RoundDto | null;
   hand: MemeCardDto[];
   winnerIds: string[]; // победители игры
-  botFillAt: number | null; // когда в лобби добавятся боты (null — не нужно)
+  botFillAt: number | null; // когда в лобби добавятся боты / начнётся случайная игра (null — не нужно)
   serverNow: number;   // для синхронизации таймера
 };
 

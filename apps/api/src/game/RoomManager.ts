@@ -1,8 +1,8 @@
 // Хранит активные комнаты в памяти и связывает движок с базой.
 import type { PrismaClient } from '@meme/db';
-import type { MemeCardDto } from '@meme/shared';
+import { GAME, type MemeCardDto } from '@meme/shared';
 import type { CollectionService } from '../services/collection.ts';
-import { GameRoom, type Situation, type Timings } from './GameRoom.ts';
+import { GameRoom, type RoomMode, type RoomUser, type Situation, type Timings } from './GameRoom.ts';
 import { createPrismaGameStore } from './store.ts';
 import { generateRoomCode } from './random.ts';
 
@@ -50,9 +50,9 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, onRe
     return cards.filter((c) => c.text).map((c) => ({ id: c.id, text: c.text! }));
   };
 
-  const register = (id: string, code: string, hostUserId: string) => {
+  const register = (id: string, code: string, hostUserId: string, mode: RoomMode) => {
     const room = new GameRoom(id, code, hostUserId, winScore, {
-      store, loadDeck, loadSituations, onChange, timings,
+      store, loadDeck, loadSituations, onChange, timings, mode,
       onClosed: (r) => {
         r.dispose();
         rooms.delete(r.code);
@@ -63,19 +63,48 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, onRe
     return room;
   };
 
+  const create = async (hostUserId: string, mode: RoomMode) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = generateRoomCode();
+      const exists = await prisma.room.findUnique({ where: { code } });
+      if (exists) continue;
+      const row = await prisma.room.create({ data: { code, mode, hostId: hostUserId, winScore } });
+      return register(row.id, code, hostUserId, mode);
+    }
+    throw new Error('Не удалось придумать код комнаты');
+  };
+
+  // Подбор идёт строго по одному, чтобы двое не создали две полупустые комнаты
+  let matchQueue: Promise<unknown> = Promise.resolve();
+
+  // Случайная комната: самая заполненная из открытых, иначе новая.
+  // Место сразу резервируется — пока игрок подключается, его не займут.
+  const findRandom = async (user: RoomUser): Promise<GameRoom> => {
+    const open = [...rooms.values()].filter((r) => r.mode === 'RANDOM' && r.status === 'LOBBY');
+    const mine = open.find((r) => r.players.some((p) => p.userId === user.id));
+    if (mine) return mine;
+
+    const candidates = open
+      .filter((r) => r.players.length < GAME.MAX_PLAYERS)
+      .sort((a, b) => b.players.length - a.players.length);
+    for (const room of candidates) {
+      if ((await room.join(user, { reserve: true })).ok) return room;
+    }
+    const room = await create(user.id, 'RANDOM');
+    const res = await room.join(user, { reserve: true });
+    if (!res.ok) throw new Error(res.error);
+    return room;
+  };
+
   return {
     // Новая комната с друзьями
-    async create(hostUserId: string) {
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const code = generateRoomCode();
-        const exists = await prisma.room.findUnique({ where: { code } });
-        if (exists) continue;
-        const row = await prisma.room.create({
-          data: { code, mode: 'FRIENDS', hostId: hostUserId, winScore },
-        });
-        return register(row.id, code, hostUserId);
-      }
-      throw new Error('Не удалось придумать код комнаты');
+    create: (hostUserId: string) => create(hostUserId, 'FRIENDS'),
+
+    // «Найти игру»
+    findRandom(user: RoomUser) {
+      const next = matchQueue.then(() => findRandom(user));
+      matchQueue = next.catch(() => undefined);
+      return next;
     },
 
     get: (code: string) => rooms.get(code),

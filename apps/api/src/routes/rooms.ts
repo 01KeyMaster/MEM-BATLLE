@@ -10,6 +10,13 @@ export const roomRoutes = async (app: FastifyInstance, { rooms }: { rooms: RoomM
     return { code: room.code };
   });
 
+  // «Найти игру»: сервер подбирает случайную комнату и бронирует место
+  app.post('/rooms/random', async (request) => {
+    const u = request.user;
+    const room = await rooms.findRandom({ id: u.id, name: u.firstName, photoUrl: u.photoUrl });
+    return { code: room.code };
+  });
+
   // Данные для ссылок-приглашений
   app.get('/config', async (): Promise<AppConfigDto> => ({
     botUsername: env.botUsername,

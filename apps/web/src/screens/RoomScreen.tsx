@@ -74,6 +74,28 @@ const Lobby = ({ room, state, onLeave }: PhaseProps & { onLeave: () => void }) =
   const me = state.players.find((p) => p.id === state.youId);
   const missing = GAME.MIN_PLAYERS - state.players.length;
 
+  // «Найти игру»: никто ничего не нажимает — игра стартует сама
+  if (state.mode === 'RANDOM') {
+    return (
+      <>
+        <header>
+          <h1 className="text-2xl font-black">Ищем соперников 🔍</h1>
+          <p className="text-sm text-hint">
+            Игроков {state.players.length} из {GAME.MAX_PLAYERS} · игра {pointsTo(state.winScore)}
+          </p>
+        </header>
+        <PlayerList state={state} />
+        {state.botFillAt && (
+          <StartCountdown at={state.botFillAt} clockOffset={room.clockOffset} />
+        )}
+        <InviteButton code={state.code} />
+        <button onClick={onLeave} className="text-sm text-hint">
+          Отменить поиск
+        </button>
+      </>
+    );
+  }
+
   return (
     <>
       <header>
@@ -127,6 +149,27 @@ const Lobby = ({ room, state, onLeave }: PhaseProps & { onLeave: () => void }) =
 
 // Отсчёт до появления ботов в лобби
 const BotCountdown = ({ at, clockOffset }: { at: number; clockOffset: number }) => {
+  const left = useSecondsLeft(at, clockOffset);
+  return (
+    <p className="text-center text-sm text-hint">
+      Если никто не зайдёт, через {left} сек за стол сядут боты 🤖
+    </p>
+  );
+};
+
+// Отсчёт до старта случайной игры
+const StartCountdown = ({ at, clockOffset }: { at: number; clockOffset: number }) => {
+  const left = useSecondsLeft(at, clockOffset);
+  return (
+    <div className="rounded-2xl bg-bg-secondary p-4 text-center">
+      <p className="text-4xl font-black">{left}</p>
+      <p className="text-sm text-hint">секунд до начала. Пустые места займут боты 🤖</p>
+    </div>
+  );
+};
+
+// Сколько целых секунд осталось до момента at (по часам сервера)
+const useSecondsLeft = (at: number, clockOffset: number) => {
   const [left, setLeft] = useState(0);
   useEffect(() => {
     const tick = () => setLeft(Math.max(0, Math.ceil((at - Date.now() - clockOffset) / 1000)));
@@ -134,11 +177,7 @@ const BotCountdown = ({ at, clockOffset }: { at: number; clockOffset: number }) 
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
   }, [at, clockOffset]);
-  return (
-    <p className="text-center text-sm text-hint">
-      Если никто не зайдёт, через {left} сек за стол сядут боты 🤖
-    </p>
-  );
+  return left;
 };
 
 // ── Шапка раунда: номер, ситуация, таймер ─────────────────────
@@ -297,13 +336,7 @@ const RoundResults = ({ room, state }: PhaseProps) => {
 };
 
 const NextRoundIn = ({ deadline, clockOffset }: { deadline: number; clockOffset: number }) => {
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    const tick = () => setLeft(Math.max(0, Math.ceil((deadline - Date.now() - clockOffset) / 1000)));
-    tick();
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, [deadline, clockOffset]);
+  const left = useSecondsLeft(deadline, clockOffset);
   return <p className="text-center text-sm text-hint">Дальше через {left}…</p>;
 };
 

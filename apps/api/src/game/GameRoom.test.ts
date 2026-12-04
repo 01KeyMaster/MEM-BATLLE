@@ -269,3 +269,60 @@ test('пустую комнату, в которую никто не зашёл,
   await sleep(60);
   assert.equal(isClosed(), true);
 });
+
+// ── Этап 6: случайная игра ─────────────────────────────────────
+
+const randomRoom = (timings = {}) => makeRoom({ mode: 'RANDOM', timings: { ...botTimings, ...timings } });
+
+test('случайная игра: через отсчёт добивается ботами и стартует сама', async () => {
+  const { room } = randomRoom();
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null });
+  assert.equal(room.snapshotFor('u1').mode, 'RANDOM');
+  assert.ok(room.snapshotFor('u1').botFillAt, 'идёт отсчёт до старта');
+  // Вручную начать или позвать ботов нельзя
+  assert.equal((await room.start('u1')).ok, false);
+  assert.equal((await room.addBotsNow('u1')).ok, false);
+  await sleep(80);
+  assert.equal(room.status, 'PLAYING');
+  assert.equal(room.players.filter((p) => p.isBot).length, 1);
+  room.dispose();
+});
+
+test('случайная игра: 3 живых игрока — всё равно ждём отсчёт, ботов не добавляем', async () => {
+  const { room } = randomRoom();
+  await join3(room);
+  assert.equal(room.status, 'LOBBY');
+  await sleep(80);
+  assert.equal(room.status, 'PLAYING');
+  assert.equal(room.players.some((p) => p.isBot), false);
+  room.dispose();
+});
+
+test('случайная игра: полный стол стартует сразу', async () => {
+  const { room } = randomRoom({ botFill: 60_000 });
+  for (let i = 1; i <= 6; i++) await room.join({ id: `u${i}`, name: `u${i}`, photoUrl: null });
+  assert.equal(room.status, 'PLAYING');
+  room.dispose();
+});
+
+test('бронь места: не подключился — место освобождается', async () => {
+  const { room } = randomRoom({ botFill: 60_000 });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null }, { reserve: true });
+  assert.equal(room.players.length, 2);
+  await sleep(60); // lobbyGrace = 30
+  assert.equal(room.players.length, 1);
+  room.dispose();
+});
+
+test('бронь места: подключился вовремя — остаётся', async () => {
+  const { room } = randomRoom({ botFill: 60_000 });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null }, { reserve: true });
+  await room.join({ id: 'u2', name: 'u2', photoUrl: null });
+  await sleep(60);
+  assert.equal(room.players.length, 2);
+  assert.equal(room.players[1]!.connected, true);
+  room.dispose();
+});

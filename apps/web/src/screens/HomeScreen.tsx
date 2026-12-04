@@ -13,27 +13,29 @@ type MenuItem = { label: string; action?: () => void; stage?: number };
 
 // Главный экран
 export const HomeScreen = ({ me, onNavigate }: Props) => {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | 'friends' | 'random'>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Создаём комнату и сразу заходим в лобби
-  const playWithFriends = async () => {
-    setBusy(true);
+  // Обе кнопки получают от сервера код комнаты и открывают её
+  const enterRoom = async (kind: 'friends' | 'random') => {
+    setBusy(kind);
     setError(null);
     try {
-      const { code } = await api<{ code: string }>('/rooms', { method: 'POST', body: '{}' });
+      const path = kind === 'friends' ? '/rooms' : '/rooms/random';
+      const { code } = await api<{ code: string }>(path, { method: 'POST', body: '{}' });
       onNavigate({ name: 'room', code });
     } catch {
       hapticNotify('error');
-      setError('Не удалось создать комнату');
+      setError(kind === 'friends' ? 'Не удалось создать комнату' : 'Не удалось найти игру');
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const buttons: MenuItem[] = [
-    { label: busy ? 'Создаю комнату…' : '👥 Играть с друзьями', action: playWithFriends },
-    { label: '🔍 Найти игру', stage: 6 },
+    { label: busy === 'friends' ? 'Создаю комнату…' : '👥 Играть с друзьями', action: () => enterRoom('friends') },
+    { label: busy === 'random' ? 'Ищу игру…' : '🔍 Найти игру', action: () => enterRoom('random') },
     { label: '🎁 Пробник дня', stage: 8 },
   ];
 
