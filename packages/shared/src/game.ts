@@ -10,8 +10,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room.join'), code: z.string().regex(/^[A-Za-z0-9]{4,16}$/) }),
   z.object({ type: z.literal('room.leave') }),
   z.object({ type: z.literal('room.start') }),
-  z.object({ type: z.literal('game.play'), cardId: z.string().min(1).max(64) }),
-  z.object({ type: z.literal('game.vote'), playId: z.string().min(1).max(64) }),
+  z.object({ type: z.literal('game.play'), cardId: z.string().min(1).max(128) }),
+  z.object({ type: z.literal('game.vote'), playId: z.string().min(1).max(128) }),
   z.object({ type: z.literal('ping') }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

@@ -62,9 +62,10 @@ export const useRoom = (code: string): RoomConnection => {
 
       socket.onclose = (event) => {
         clearInterval(pingTimer);
+        if (stopped) return; // экран уже закрыт — это старое соединение
         setConnected(false);
         // 4001 — не авторизован, 4000 — игра открыта в другом окне: не переподключаемся
-        if (stopped || event.code === 4001 || event.code === 4000) {
+        if (event.code === 4001 || event.code === 4000) {
           if (event.code === 4000) setClosed('Игра открыта на другом устройстве');
           if (event.code === 4001) setClosed('Не удалось войти — открой игру через бота');
           return;

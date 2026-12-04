@@ -54,7 +54,7 @@ export type DeckDto = {
 // Сохранение колоды: уникальные id, не больше 24
 export const SaveDeckSchema = z.object({
   cardIds: z
-    .array(z.string().min(1).max(64))
+    .array(z.string().min(1).max(128))
     .max(GAME.DECK_SIZE, `Не больше ${GAME.DECK_SIZE} карт`)
     .refine((ids) => new Set(ids).size === ids.length, 'Карты в колоде не должны повторяться'),
 });

@@ -36,3 +36,12 @@ test('отклоняет устаревшие данные', () => {
 test('отклоняет данные без подписи', () => {
   assert.throws(() => validateInitData(`user=${encodeURIComponent(user)}`, TOKEN, now), /hash/);
 });
+
+test('dev-вход только с localhost, не через туннель', async () => {
+  const { isLocalRequest } = await import('./plugin.ts');
+  assert.equal(isLocalRequest({ host: 'localhost:5173' }), true);
+  assert.equal(isLocalRequest({ host: '127.0.0.1:3000' }), true);
+  assert.equal(isLocalRequest({ host: 'abc.trycloudflare.com' }), false);
+  assert.equal(isLocalRequest({ host: 'localhost:5173', 'cf-connecting-ip': '1.2.3.4' }), false);
+  assert.equal(isLocalRequest({ host: 'localhost', 'x-forwarded-for': '1.2.3.4' }), false);
+});

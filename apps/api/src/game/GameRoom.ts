@@ -148,6 +148,7 @@ export class GameRoom {
         return ok;
       }
 
+      if (this.status === 'FINISHED') return err('Эта игра уже закончилась');
       if (this.status !== 'LOBBY') return err('Игра уже идёт — дождись следующей');
       if (this.players.length >= GAME.MAX_PLAYERS) return err('Комната заполнена');
 

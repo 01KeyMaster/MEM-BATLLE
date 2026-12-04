@@ -16,7 +16,13 @@ import { createGateway } from './ws/gateway.ts';
 const prisma = createPrisma();
 const collection = createCollectionService(prisma);
 const gateway = createGateway();
-const rooms = createRoomManager({ prisma, collection, winScore: env.winScore, onChange: gateway.broadcast });
+const rooms = createRoomManager({
+  prisma,
+  collection,
+  winScore: env.winScore,
+  onChange: gateway.broadcast,
+  onRemoved: gateway.forget,
+});
 
 const app = Fastify({
   logger: {

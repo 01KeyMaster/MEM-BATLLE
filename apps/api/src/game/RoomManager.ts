@@ -11,10 +11,11 @@ type Options = {
   collection: CollectionService;
   winScore: number;
   onChange: (room: GameRoom) => void;
+  onRemoved?: (code: string) => void;
   timings?: Partial<Timings>;
 };
 
-export const createRoomManager = ({ prisma, collection, winScore, onChange, timings }: Options) => {
+export const createRoomManager = ({ prisma, collection, winScore, onChange, onRemoved, timings }: Options) => {
   const rooms = new Map<string, GameRoom>(); // code → комната
   const store = createPrismaGameStore(prisma);
 
@@ -55,6 +56,7 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, timi
       onClosed: (r) => {
         r.dispose();
         rooms.delete(r.code);
+        onRemoved?.(r.code);
       },
     });
     rooms.set(code, room);

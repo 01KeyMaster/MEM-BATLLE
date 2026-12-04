@@ -16,8 +16,16 @@ declare module 'fastify' {
 
 export class AuthError extends Error {}
 
+// dev-вход разрешён только с самого компьютера разработчика (localhost).
+// Через туннель запросы приходят с чужим Host и заголовками прокси — им отказываем.
+export const isLocalRequest = (headers: Record<string, string | string[] | undefined>) => {
+  const host = String(headers.host ?? '').split(':')[0];
+  const proxied = headers['x-forwarded-for'] || headers['cf-connecting-ip'] || headers['x-real-ip'];
+  return (host === 'localhost' || host === '127.0.0.1') && !proxied;
+};
+
 // Достаём данные Telegram из заголовка. userId берём ТОЛЬКО из проверенных данных.
-export const parseAuthHeader = (header: string | undefined) => {
+export const parseAuthHeader = (header: string | undefined, opts: { allowDev: boolean }) => {
   if (!header) throw new AuthError('Нет заголовка Authorization');
   const [scheme, ...rest] = header.split(' ');
   const value = rest.join(' ');
@@ -32,7 +40,7 @@ export const parseAuthHeader = (header: string | undefined) => {
   }
 
   // Локальная разработка в Safari без Telegram: "dev <telegramId>"
-  if (scheme === AUTH_SCHEME.DEV && env.devAuth) {
+  if (scheme === AUTH_SCHEME.DEV && env.devAuth && opts.allowDev) {
     const id = Number(value);
     if (!Number.isSafeInteger(id) || id <= 0) throw new AuthError('Неверный dev id');
     const user: TelegramUser = { id, first_name: `Dev ${id}` };
@@ -66,7 +74,9 @@ export const authPlugin = fp(async (app: FastifyInstance, opts: { prisma: Prisma
 
   app.addHook('preHandler', async (request: FastifyRequest, reply) => {
     try {
-      const data = parseAuthHeader(request.headers.authorization);
+      const data = parseAuthHeader(request.headers.authorization, {
+        allowDev: isLocalRequest(request.headers),
+      });
       const user = await upsertTelegramUser(opts.prisma, data.user);
       if (user.isBanned) return reply.code(403).send({ error: 'Доступ заблокирован' });
       request.user = user;

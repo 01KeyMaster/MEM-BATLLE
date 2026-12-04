@@ -1,5 +1,5 @@
 // Seed: базовый бесплатный пак + демо-платный пак с картинками-заглушками.
-// Запуск: pnpm db:seed. Можно запускать повторно — данные обновятся, а не задублируются.
+// Запуск: pnpm db:seed. Можно запускать повторно: создаёт только то, чего ещё нет.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from 'dotenv';
@@ -141,9 +141,10 @@ const upsertPack = async (
   pack: { slug: string; title: string; description: string; priceStars: number; tier: PackTier; isBase: boolean; sortOrder: number },
   cards: CardSeed[],
 ) => {
+  // update: {} — если пак уже есть, не трогаем его (могли поменять в админке)
   const saved = await prisma.pack.upsert({
     where: { slug: pack.slug },
-    update: pack,
+    update: {},
     create: pack,
   });
 
@@ -157,7 +158,7 @@ const upsertPack = async (
       source: 'Заглушка, сгенерирована seed-скриптом',
       license: 'own',
     };
-    await prisma.card.upsert({ where: { id: card.id }, update: data, create: { id: card.id, ...data } });
+    await prisma.card.upsert({ where: { id: card.id }, update: {}, create: { id: card.id, ...data } });
   }
   return saved;
 };

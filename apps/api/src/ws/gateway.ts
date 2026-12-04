@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import type { PrismaClient, User } from '@meme/db';
 import { ClientMessageSchema, type ServerMessage } from '@meme/shared';
-import { AuthError, parseAuthHeader, upsertTelegramUser } from '../auth/plugin.ts';
+import { AuthError, isLocalRequest, parseAuthHeader, upsertTelegramUser } from '../auth/plugin.ts';
 import type { GameRoom } from '../game/GameRoom.ts';
 import type { RoomManager } from '../game/RoomManager.ts';
 
@@ -67,7 +67,7 @@ export const createGateway = () => {
           if (msg.type === 'auth') {
             if (user) return;
             try {
-              const authData = parseAuthHeader(msg.auth);
+              const authData = parseAuthHeader(msg.auth, { allowDev: isLocalRequest(request.headers) });
               user = await upsertTelegramUser(deps.prisma, authData.user);
             } catch (e) {
               if (e instanceof AuthError) {
@@ -143,5 +143,8 @@ export const createGateway = () => {
     });
   };
 
-  return { register, broadcast };
+  // Комната удалена из памяти — забываем её соединения
+  const forget = (code: string) => connections.delete(code);
+
+  return { register, broadcast, forget };
 };
