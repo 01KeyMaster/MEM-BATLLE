@@ -8,14 +8,13 @@
 //   content/packs/<slug>/memes/*         — картинки мемов (jpg/png/webp/heic/svg, любого размера:
 //                                          скрипт сам обрежет под карту 4:5 и сожмёт)
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
-import sharp from 'sharp';
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { config } from 'dotenv';
 import { z } from 'zod';
 import { GAME } from '@meme/shared';
-import { createPrisma } from '../src/index.ts';
+import { createPrisma, makeCardImage, makeIconImage } from '../src/index.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 config({ path: path.join(ROOT, '.env'), quiet: true });
@@ -24,9 +23,7 @@ const CONTENT_DIR = path.resolve(ROOT, process.env.CONTENT_DIR ?? 'content');
 const UPLOADS_DIR = path.resolve(ROOT, process.env.UPLOADS_DIR ?? 'uploads');
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024; // исходник; на выходе будет ~50–150 КБ
 const IMAGE_EXT = new Set(['.webp', '.png', '.jpg', '.jpeg', '.heic', '.heif', '.avif', '.gif', '.svg']);
-// Размер карты в игре — 4:5 (чуть вытянутая)
-const CARD_W = 800;
-const CARD_H = 1000;
+
 
 // ── Формат pack.json ─────────────────────────────────────────
 
@@ -84,7 +81,7 @@ const safeName = (file: string) => {
 };
 
 // Готовит картинку для игры и возвращает её публичный URL.
-// Фото обрезается по центру до 4:5, уменьшается до 800×1000 и сохраняется в webp.
+// Фото приводится к карте 800×1000 webp (см. packages/db/src/images.ts).
 // SVG копируется как есть. square=true — для иконок (квадрат 256×256).
 const publishImage = async (slug: string, srcPath: string, label: string, square = false) => {
   const ext = path.extname(srcPath).toLowerCase();
@@ -110,11 +107,8 @@ const publishImage = async (slug: string, srcPath: string, label: string, square
     return `/uploads/cards/${slug}/${name}.svg`;
   }
   try {
-    await sharp(srcPath)
-      .rotate() // учитывает поворот фото с телефона
-      .resize(square ? 256 : CARD_W, square ? 256 : CARD_H, { fit: 'cover', position: 'attention' })
-      .webp({ quality: 82 })
-      .toFile(path.join(destDir, `${name}.webp`));
+    const image = square ? await makeIconImage(srcPath) : await makeCardImage(srcPath);
+    await writeFile(path.join(destDir, `${name}.webp`), image);
   } catch (e) {
     const hint = ext === '.heic' || ext === '.heif' ? ' — сохрани фото как JPG (в «Просмотре»: Файл → Экспортировать)' : '';
     fail(slug, `${label}: не получилось прочитать картинку${hint} (${e instanceof Error ? e.message : e})`);
@@ -266,9 +260,10 @@ const importPack = async (slug: string) => {
       await tx.card.upsert({ where: { id: card.id }, update: fields, create: fields });
     }
 
-    // Карты, которые убрали из папки, не удаляем (они есть в истории игр), а выключаем
+    // Карты, которые убрали из папки, не удаляем (они есть в истории игр), а выключаем.
+    // Трогаем только карты из папки (id «<пак>--…») — карты, добавленные через бота, не наши.
     const { count } = await tx.card.updateMany({
-      where: { packId: pack.id, id: { notIn: cards.map((c) => c.id) }, isActive: true },
+      where: { packId: pack.id, id: { startsWith: `${slug}--`, notIn: cards.map((c) => c.id) }, isActive: true },
       data: { isActive: false },
     });
 

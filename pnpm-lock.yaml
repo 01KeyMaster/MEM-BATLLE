@@ -54,6 +54,9 @@ importers:
 
   apps/bot:
     dependencies:
+      '@meme/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@meme/shared':
         specifier: workspace:*
         version: link:../../packages/shared

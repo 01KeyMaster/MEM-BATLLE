@@ -11,3 +11,4 @@ export const createPrisma = (databaseUrl = process.env.DATABASE_URL) => {
   const adapter = new PrismaPg({ connectionString: databaseUrl });
   return new PrismaClient({ adapter });
 };
+export * from './images.ts';

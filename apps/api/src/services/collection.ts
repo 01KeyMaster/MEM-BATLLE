@@ -26,11 +26,18 @@ const playableMeme = {
   pack: { isActive: true },
 } satisfies Prisma.CardWhereInput;
 
+// Паки, которые есть у всех: базовые и бесплатные (кроме сезонных — они по пропуску)
+export const freeForAll = {
+  isActive: true,
+  seasonId: null,
+  OR: [{ isBase: true }, { priceStars: 0 }],
+} satisfies Prisma.PackWhereInput;
+
 export const createCollectionService = (prisma: PrismaClient) => {
-  // id паков, которые принадлежат игроку (базовые — у всех)
+  // id паков, которые принадлежат игроку (базовые и бесплатные — у всех)
   const ownedPackIds = async (userId: string) => {
     const [base, bought] = await Promise.all([
-      prisma.pack.findMany({ where: { isBase: true, isActive: true }, select: { id: true } }),
+      prisma.pack.findMany({ where: freeForAll, select: { id: true } }),
       prisma.userPack.findMany({ where: { userId }, select: { packId: true } }),
     ]);
     // TODO этап 9: добавить сезонные паки по активному пропуску

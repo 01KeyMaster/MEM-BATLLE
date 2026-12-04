@@ -1,7 +1,9 @@
 // Бот @mem_fight_bot: /start и кнопка открытия Mini App.
-// Платежи и рефералки добавим на этапах 7–8.
+// Админка (фото → карты) — в admin.ts. Платежи и рефералки — этапы 7–8.
 import { Bot, InlineKeyboard } from 'grammy';
-import { BOT_TOKEN, BOT_USERNAME, MINI_APP_SHORT_NAME, currentWebAppUrl } from './config.ts';
+import { createPrisma } from '@meme/db';
+import { ADMIN_TELEGRAM_ID, BOT_TOKEN, BOT_USERNAME, MINI_APP_SHORT_NAME, UPLOADS_DIR, currentWebAppUrl } from './config.ts';
+import { adminComposer } from './admin.ts';
 
 // Разрешаем в параметре только безопасные символы (как требует Telegram)
 const cleanParam = (raw: string) => (/^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : undefined);
@@ -49,14 +51,36 @@ bot.command('start', async (ctx) => {
   );
 });
 
+// Админка: фото → карты, текст → ситуации (только для ADMIN_TELEGRAM_ID)
+const prisma = createPrisma();
+bot.use(adminComposer({ prisma, botToken: BOT_TOKEN, adminId: ADMIN_TELEGRAM_ID, uploadsDir: UPLOADS_DIR }));
+
 bot.catch((err) => {
   // Пишем только описание ошибки — без содержимого апдейта
   console.error('Ошибка бота:', err.error instanceof Error ? err.error.message : err.error);
 });
 
-const stop = () => bot.stop();
+const stop = () => {
+  void bot.stop();
+  void prisma.$disconnect();
+};
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+
+// Меню команд админа видно только ему (у остальных — только /start)
+if (ADMIN_TELEGRAM_ID !== null) {
+  await bot.api
+    .setMyCommands(
+      [
+        { command: 'admin', description: 'Как добавлять карты' },
+        { command: 'packs', description: 'Список паков' },
+        { command: 'newpack', description: 'Новый пак: /newpack 50 Название' },
+        { command: 'start', description: 'Начать игру' },
+      ],
+      { scope: { type: 'chat', chat_id: Number(ADMIN_TELEGRAM_ID) } },
+    )
+    .catch(() => console.warn('⚠️  Не удалось задать меню админа — сначала напиши боту /start'));
+}
 
 // Локально — long polling (туннель для бота не нужен)
 console.log(`🤖 Бот @${BOT_USERNAME} запущен`);

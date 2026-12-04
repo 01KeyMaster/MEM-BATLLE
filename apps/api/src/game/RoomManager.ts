@@ -1,7 +1,7 @@
 // Хранит активные комнаты в памяти и связывает движок с базой.
 import type { PrismaClient } from '@meme/db';
 import { GAME, type MemeCardDto } from '@meme/shared';
-import type { CollectionService } from '../services/collection.ts';
+import { freeForAll, type CollectionService } from '../services/collection.ts';
 import { GameRoom, type RoomMode, type RoomUser, type Situation, type Timings } from './GameRoom.ts';
 import { createPrismaGameStore } from './store.ts';
 import { generateRoomCode } from './random.ts';
@@ -35,14 +35,14 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, onRe
     return (await collection.getDeck(userId)).cards;
   };
 
-  // Ситуации: из базовых паков + из паков, которые есть у кого-то из игроков
+  // Ситуации: из базовых и бесплатных паков + из паков, которые есть у кого-то из игроков
   const loadSituations = async (userIds: string[]): Promise<Situation[]> => {
     const owned = await prisma.userPack.findMany({ where: { userId: { in: userIds } }, select: { packId: true } });
     const cards = await prisma.card.findMany({
       where: {
         type: 'SITUATION',
         isActive: true,
-        pack: { isActive: true, OR: [{ isBase: true }, { id: { in: owned.map((o) => o.packId) } }] },
+        pack: { isActive: true, OR: [freeForAll, { id: { in: owned.map((o) => o.packId) } }] },
       },
       select: { id: true, text: true },
     });
