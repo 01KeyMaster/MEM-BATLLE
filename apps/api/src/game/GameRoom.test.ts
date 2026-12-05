@@ -351,3 +351,28 @@ test('сам вышел из игры — обратно автоматичес�
   assert.equal(room.hasActivePlayer('u1'), true);
   room.dispose();
 });
+
+test('победа — когда ОДИН игрок набрал нужные очки, а не в сумме', async () => {
+  const { room } = makeRoom({ timings: { ...botTimings, results: 5 } }, 3);
+  await join3(room);
+  await room.start('u1');
+  const playOf = (u: string) => room.snapshotFor(u).round!.plays.find((p) => p.mine)!.playId;
+  const round = async () => {
+    for (let i = 0; i < 50 && room.snapshotFor('u1').round?.phase !== 'PLAYING'; i++) await sleep(5);
+    for (const u of ['u1', 'u2', 'u3']) await room.play(u, room.snapshotFor(u).hand[0]!.id);
+    // Голоса по кругу — у всех по очку
+    await room.vote('u1', playOf('u2'));
+    await room.vote('u2', playOf('u3'));
+    await room.vote('u3', playOf('u1'));
+  };
+  await round();
+  await round();
+  // У каждого по 2, в сумме 6 — больше 3, но никто не набрал 3: игра идёт
+  assert.deepEqual(room.players.map((p) => p.score), [2, 2, 2]);
+  await sleep(20);
+  assert.equal(room.status, 'PLAYING');
+  await round();
+  await sleep(20);
+  assert.equal(room.status, 'FINISHED', 'кто-то набрал 3 — конец');
+  room.dispose();
+});

@@ -1,4 +1,5 @@
 // Загружаем .env из корня монорепо и собираем настройки в один объект.
+import { GAME } from '@meme/shared';
 import path from 'node:path';
 import { config } from 'dotenv';
 
@@ -39,5 +40,5 @@ export const env = {
   devAuth,
   botUsername: process.env.BOT_USERNAME ?? 'mem_fight_bot',
   miniAppShortName: process.env.MINI_APP_SHORT_NAME || null,
-  winScore: Number(process.env.WIN_SCORE) || 7,
+  winScore: Number(process.env.WIN_SCORE) || GAME.DEFAULT_WIN_SCORE,
 };

@@ -50,6 +50,9 @@ for i in $(seq 1 30); do
 done
 echo "готово"
 
+# Игра теперь до 5 очков: старое значение 7 из примера меняем само (2 и другие — не трогаем)
+if grep -q '^WIN_SCORE=7$' .env; then sed -i.bak 's/^WIN_SCORE=7$/WIN_SCORE=5/' .env && rm -f .env.bak; fi
+
 # 6. Карты
 step "6/7 Загружаю карты"
 pnpm --silent db:seed 2>&1 | grep -E '✅|❌' || true

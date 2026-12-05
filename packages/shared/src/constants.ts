@@ -5,7 +5,7 @@ export const GAME = {
   HAND_SIZE: 6,          // карт в руке
   MIN_PLAYERS: 3,
   MAX_PLAYERS: 6,
-  DEFAULT_WIN_SCORE: 7,  // можно переопределить через WIN_SCORE в .env
+  DEFAULT_WIN_SCORE: 5,  // игра идёт, пока ОДИН игрок не наберёт столько очков (WIN_SCORE в .env)
   PLAY_SECONDS: 30,      // время на ход
   VOTE_SECONDS: 20,      // время на голосование
   RESULTS_SECONDS: 7,    // показ итогов раунда
