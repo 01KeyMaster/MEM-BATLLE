@@ -62,7 +62,7 @@ export const createCollectionService = (prisma: PrismaClient) => {
 
   const baseMemeIds = async () => {
     const cards = await prisma.card.findMany({
-      where: { ...playableMeme, pack: { isActive: true, isBase: true } },
+      where: { ...playableMeme, pack: freeForAll }, // базовый и бесплатные паки
       select: { id: true },
       orderBy: { id: 'asc' },
     });

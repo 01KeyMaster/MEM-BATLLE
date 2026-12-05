@@ -80,4 +80,7 @@ export type ServerMessage =
 export type AppConfigDto = {
   botUsername: string;
   miniAppShortName: string | null;
+  // true — приглашать прямой ссылкой на Mini App (нужен постоянный адрес в BotFather, то есть сервер);
+  // false — через бота: ссылка открывает чат, бот присылает кнопку «Войти в комнату»
+  directLink: boolean;
 };

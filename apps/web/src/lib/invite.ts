@@ -7,9 +7,9 @@ let configPromise: Promise<AppConfigDto> | null = null;
 const getConfig = () => (configPromise ??= api<AppConfigDto>('/config'));
 
 export const roomInviteLink = async (code: string) => {
-  const { botUsername, miniAppShortName } = await getConfig();
-  // С Mini App из BotFather — сразу в комнату; без него — через /start бота
-  return miniAppShortName
+  const { botUsername, miniAppShortName, directLink } = await getConfig();
+  // На сервере — прямая ссылка в комнату; в разработке — через бота (он пришлёт кнопку «Войти в комнату»)
+  return directLink && miniAppShortName
     ? `https://t.me/${botUsername}/${miniAppShortName}?startapp=${code}`
     : `https://t.me/${botUsername}?start=${code}`;
 };

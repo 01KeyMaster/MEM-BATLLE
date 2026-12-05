@@ -24,5 +24,8 @@ export const roomRoutes = async (app: FastifyInstance, { rooms }: { rooms: RoomM
   app.get('/config', async (): Promise<AppConfigDto> => ({
     botUsername: env.botUsername,
     miniAppShortName: env.miniAppShortName,
+    // На Маке адрес туннеля меняется при каждом запуске, и BotFather легко забыть обновить —
+    // поэтому в разработке приглашаем через бота, он всегда знает свежий адрес
+    directLink: env.isProduction && Boolean(env.miniAppShortName),
   }));
 };

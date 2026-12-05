@@ -8,20 +8,20 @@ import { adminComposer } from './admin.ts';
 // Разрешаем в параметре только безопасные символы (как требует Telegram)
 const cleanParam = (raw: string) => (/^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : undefined);
 
-// Кнопка «Играть»:
-// - если Mini App создан в BotFather — прямая ссылка t.me/<bot>/<app>?startapp=...
-// - иначе (разработка) — открываем адрес туннеля напрямую
+// Кнопка «Играть» / «Войти в комнату» под сообщением бота.
+// Главный способ — web_app-кнопка с текущим адресом игры из .env: она открывает игру сразу,
+// даже если в BotFather адрес устарел. Комнату передаём в адресе (?room=КОД).
 const playButton = (param?: string) => {
-  if (MINI_APP_SHORT_NAME) {
-    const base = `https://t.me/${BOT_USERNAME}/${MINI_APP_SHORT_NAME}`;
-    return new InlineKeyboard().url('🎮 Играть', param ? `${base}?startapp=${param}` : base);
-  }
   const url = currentWebAppUrl();
   if (url.startsWith('https://')) {
-    // Без /newapp параметр передаём в адресе: Mini App прочитает ?room=...
     const target = new URL(url);
     if (param) target.searchParams.set('room', param);
     return new InlineKeyboard().webApp(param ? '🎮 Войти в комнату' : '🎮 Играть', target.toString());
+  }
+  // Адреса нет (бот запущен без туннеля) — пробуем Mini App из BotFather
+  if (MINI_APP_SHORT_NAME) {
+    const base = `https://t.me/${BOT_USERNAME}/${MINI_APP_SHORT_NAME}`;
+    return new InlineKeyboard().url('🎮 Играть', param ? `${base}?startapp=${param}` : base);
   }
   return undefined;
 };
@@ -37,7 +37,7 @@ bot.command('start', async (ctx) => {
   if (param && !param.startsWith('ref_') && keyboard) {
     await ctx.reply(
       '🃏 Тебя позвали в комнату «Мем-батла»!\n\n' +
-        '👇 Нажми кнопку «Войти в комнату» прямо под этим сообщением',
+        '👇 Нажми кнопку «🎮 Войти в комнату» прямо под этим сообщением',
       { reply_markup: keyboard },
     );
     return;

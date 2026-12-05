@@ -102,6 +102,7 @@ export class GameRoom {
   private abandonTimer?: NodeJS.Timeout;
   private botFillTimer?: NodeJS.Timeout;
   botFillAt: number | null = null; // когда добавим ботов (для таймера в лобби)
+  closeReason = 'Комната закрыта'; // что показать игрокам, когда комната закрылась
   private botTimers = new Set<NodeJS.Timeout>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly t: Timings;
@@ -196,7 +197,7 @@ export class GameRoom {
       this.cancelAbandon();
       // Случайная игра: стол заполнен — начинаем сразу
       if (this.mode === 'RANDOM' && this.players.length >= GAME.MAX_PLAYERS) {
-        await this.begin();
+        await this.autoStart();
         return ok;
       }
       this.updateBotFill();
@@ -254,7 +255,7 @@ export class GameRoom {
       this.botFillAt = null;
       void this.run(async () => {
         await this.fillWithBots();
-        if (this.mode === 'RANDOM' && this.status === 'LOBBY') await this.begin();
+        if (this.mode === 'RANDOM' && this.status === 'LOBBY') await this.autoStart();
       });
     }, this.t.botFill);
   }
@@ -366,6 +367,15 @@ export class GameRoom {
     });
   }
 
+  // Случайная игра стартует сама; не получилось (мало карт) — закрываем с понятной причиной
+  private async autoStart() {
+    const res = await this.begin();
+    if (!res.ok) {
+      this.closeReason = res.error;
+      await this.close('ABANDONED');
+    }
+  }
+
   // Раздача колод и первый раунд (вызывается уже внутри очереди run)
   private async begin(): Promise<ActionResult> {
     // Раздаём каждому его собственную колоду
@@ -376,9 +386,14 @@ export class GameRoom {
       p.discard = [];
       p.score = 0;
     }
+    // Мало мемов — играть нечем (карты добавляет админ через бота)
+    const shortDeck = this.players.find((p) => p.hand.length < GAME.HAND_SIZE);
+    if (shortDeck) {
+      return err(`Мало мемов: у «${shortDeck.name}» в колоде ${shortDeck.hand.length}, нужно хотя бы ${GAME.HAND_SIZE} (лучше ${GAME.DECK_SIZE}). Добавь мемы в бесплатный пак через бота`);
+    }
     const humanIds = this.humans.map((h) => h.userId!);
     this.situations = await this.deps.loadSituations(humanIds);
-    if (this.situations.length === 0) return err('Нет карт ситуаций');
+    if (this.situations.length === 0) return err('Нет ситуаций — пришли их боту текстом и добавь в бесплатный пак');
 
     this.status = 'PLAYING';
     this.updateBotFill(); // отменяет отсчёт ботов

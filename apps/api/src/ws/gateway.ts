@@ -28,7 +28,7 @@ export const createGateway = () => {
       send(socket, { type: 'room.state', state: room.snapshotFor(user.id) });
     }
     if (room.status === 'ABANDONED') {
-      for (const { socket } of conns.values()) send(socket, { type: 'room.closed', reason: 'Комната закрыта' });
+      for (const { socket } of conns.values()) send(socket, { type: 'room.closed', reason: room.closeReason });
       connections.delete(room.code);
     }
   };

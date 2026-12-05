@@ -19,11 +19,12 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, onRe
   const rooms = new Map<string, GameRoom>(); // code → комната
   const store = createPrismaGameStore(prisma);
 
-  // Колода игрока (у ботов, без userId, — базовая колода)
+  // Колода игрока (у ботов, без userId, — из базового и бесплатных паков)
   const loadDeck = async (userId: string): Promise<MemeCardDto[]> => {
     if (!userId) {
       const base = await prisma.card.findMany({
-        where: { type: 'MEME', isActive: true, pack: { isBase: true, isActive: true } },
+        where: { type: 'MEME', isActive: true, pack: freeForAll },
+        take: GAME.DECK_SIZE * 2,
         include: { pack: true },
         orderBy: { id: 'asc' },
       });
