@@ -42,7 +42,7 @@ const makeRoom = (opts: Partial<GameRoomDeps> = {}, winScore = 2) => {
     loadSituations: async () => [{ id: 's1', text: 'Ситуация 1' }, { id: 's2', text: 'Ситуация 2' }],
     onChange: () => {},
     onClosed: () => { closed = true; },
-    timings: { play: 80, vote: 80, results: 20, lobbyGrace: 30, abandonGrace: 50, botMinDelay: 1, botMaxDelay: 5 },
+    timings: { play: 80, vote: 80, results: 20, lobbyGrace: 30, friendsLobbyGrace: 30, abandonGrace: 50, botMinDelay: 1, botMaxDelay: 5 },
     ...opts,
   });
   return { room, log, isClosed: () => closed };
@@ -195,7 +195,7 @@ test('партия до победы с ботами за всех', async () =>
   // Поэтому проверяем на версии с долгим abandonGrace
   room.dispose();
 
-  const long = makeRoom({ timings: { play: 50, vote: 50, results: 5, lobbyGrace: 30, abandonGrace: 60_000, botMinDelay: 1, botMaxDelay: 3 } }, 2);
+  const long = makeRoom({ timings: { play: 50, vote: 50, results: 5, lobbyGrace: 30, friendsLobbyGrace: 30, abandonGrace: 60_000, botMinDelay: 1, botMaxDelay: 3 } }, 2);
   await join3(long.room);
   await long.room.start('u1');
   for (const u of ['u1', 'u2', 'u3']) await long.room.disconnect(u);
@@ -209,7 +209,7 @@ test('партия до победы с ботами за всех', async () =>
 
 // ── Этап 5: боты на пустых местах ──────────────────────────────
 
-const botTimings = { play: 50, vote: 50, results: 5, lobbyGrace: 30, abandonGrace: 60_000, botMinDelay: 1, botMaxDelay: 3, botFill: 40 };
+const botTimings = { play: 50, vote: 50, results: 5, lobbyGrace: 30, friendsLobbyGrace: 30, abandonGrace: 60_000, botMinDelay: 1, botMaxDelay: 3, botFill: 40 };
 
 test('не набралось 3 игрока за отведённое время — добавляются боты', async () => {
   const { room } = makeRoom({ timings: botTimings });
@@ -265,7 +265,7 @@ test('один человек с ботами доигрывает партию 
 });
 
 test('пустую комнату, в которую никто не зашёл, закрываем', async () => {
-  const { isClosed } = makeRoom({ timings: { ...botTimings, abandonGrace: 30 } });
+  const { isClosed } = makeRoom({ timings: { ...botTimings, abandonGrace: 30, friendsLobbyGrace: 30 } });
   await sleep(60);
   assert.equal(isClosed(), true);
 });
@@ -324,5 +324,30 @@ test('бронь места: подключился вовремя — оста�
   await sleep(60);
   assert.equal(room.players.length, 2);
   assert.equal(room.players[1]!.connected, true);
+  room.dispose();
+});
+
+// ── Приглашения: хозяин свернул игру, чтобы позвать друзей ─────
+
+test('лобби с друзьями ждёт свернувшего игру хозяина и не закрывается', async () => {
+  const { room, isClosed } = makeRoom({ timings: { ...botTimings, lobbyGrace: 10, friendsLobbyGrace: 200, botFill: 60_000 } });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.disconnect('u1'); // открыл выбор чата — игра свернулась
+  await sleep(60); // дольше обычного lobbyGrace
+  assert.equal(isClosed(), false, 'комната жива');
+  assert.equal(room.hasActivePlayer('u1'), true, 'хозяин всё ещё в комнате');
+  assert.deepEqual(await room.join({ id: 'u2', name: 'u2', photoUrl: null }), { ok: true }, 'друг заходит по ссылке');
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null }); // хозяин вернулся
+  assert.equal(room.snapshotFor('u1').players.find((p) => p.isHost)?.name, 'u1');
+  room.dispose();
+});
+
+test('сам вышел из игры — обратно автоматически не возвращаем', async () => {
+  const { room } = makeRoom({ timings: botTimings });
+  await join3(room);
+  await room.start('u1');
+  await room.leave('u2');
+  assert.equal(room.hasActivePlayer('u2'), false);
+  assert.equal(room.hasActivePlayer('u1'), true);
   room.dispose();
 });

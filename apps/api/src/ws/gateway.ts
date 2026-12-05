@@ -85,7 +85,7 @@ export const createGateway = () => {
 
           if (msg.type === 'room.join') {
             const room = deps.rooms.get(msg.code);
-            if (!room) return fail('Комната не найдена или уже закрыта');
+            if (!room) return fail('Комната закрылась — похоже, все вышли. Попроси у друга новую ссылку');
             // Переходит в другую комнату — из старой выходит
             if (conn && conn.room !== room) {
               connections.get(conn.room.code)?.delete(user.id);

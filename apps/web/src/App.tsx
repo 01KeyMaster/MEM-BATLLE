@@ -23,7 +23,14 @@ export const App = () => {
   // При запуске узнаём, кто мы. Сервер проверит initData и создаст пользователя.
   useEffect(() => {
     api<Me>('/me')
-      .then(setMe)
+      .then(async (user) => {
+        // Открыли игру не по ссылке, а сами сидим в комнате (свернули, чтобы позвать друзей) — возвращаем туда
+        if (initialScreen().name === 'home') {
+          const { code } = await api<{ code: string | null }>('/rooms/current').catch(() => ({ code: null }));
+          if (code) setScreen((s) => (s.name === 'home' ? { name: 'room', code } : s));
+        }
+        setMe(user);
+      })
       .catch((err) => {
         setError(err instanceof ApiError && err.status === 401
           ? 'Открой игру через бота @mem_fight_bot в Telegram'

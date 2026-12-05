@@ -109,6 +109,9 @@ export const createRoomManager = ({ prisma, collection, winScore, onChange, onRe
 
     get: (code: string) => rooms.get(code),
 
+    // Комната, где игрок сейчас сидит (свернул игру — вернём его обратно)
+    findByUser: (userId: string) => [...rooms.values()].find((r) => r.hasActivePlayer(userId)),
+
     // После перезапуска сервера игры из памяти потеряны — закрываем их в базе
     async closeStale() {
       const { count } = await prisma.room.updateMany({

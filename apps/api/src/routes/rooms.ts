@@ -17,6 +17,9 @@ export const roomRoutes = async (app: FastifyInstance, { rooms }: { rooms: RoomM
     return { code: room.code };
   });
 
+  // В какой комнате я сейчас (null — ни в какой)
+  app.get('/rooms/current', async (request) => ({ code: rooms.findByUser(request.user.id)?.code ?? null }));
+
   // Данные для ссылок-приглашений
   app.get('/config', async (): Promise<AppConfigDto> => ({
     botUsername: env.botUsername,

@@ -28,6 +28,7 @@ type Player = {
   drawPile: MemeCardDto[];
   discard: MemeCardDto[];
   leaveTimer?: NodeJS.Timeout;
+  left?: boolean; // сам нажал «Выйти» посреди игры
 };
 
 type Play = { playId: string; card: MemeCardDto };
@@ -50,6 +51,7 @@ export type Timings = {
   vote: number;
   results: number;
   lobbyGrace: number;
+  friendsLobbyGrace: number; // лобби с друзьями: ждём вышедших дольше
   abandonGrace: number;
   botMinDelay: number;
   botMaxDelay: number;
@@ -61,6 +63,7 @@ const DEFAULT_TIMINGS: Timings = {
   vote: GAME.VOTE_SECONDS * 1000,
   results: GAME.RESULTS_SECONDS * 1000,
   lobbyGrace: GAME.LOBBY_GRACE_SECONDS * 1000,
+  friendsLobbyGrace: GAME.FRIENDS_LOBBY_GRACE_SECONDS * 1000,
   abandonGrace: GAME.ABANDON_GRACE_SECONDS * 1000,
   botMinDelay: 1500,
   botMaxDelay: 5000,
@@ -156,6 +159,7 @@ export class GameRoom {
         existing.connected = true;
         existing.name = user.name;
         existing.photoUrl = user.photoUrl;
+        existing.left = false;
         if (existing.controlledByBot && this.status === 'PLAYING') {
           existing.controlledByBot = false; // забирает место у бота
           await this.deps.store.updatePlayer(existing.id, { controlledByBot: false, leftAt: null });
@@ -199,6 +203,11 @@ export class GameRoom {
       this.changed();
       return ok;
     });
+  }
+
+  // Сколько ждём отключившегося в лобби
+  private get lobbyGrace() {
+    return this.mode === 'FRIENDS' ? this.t.friendsLobbyGrace : this.t.lobbyGrace;
   }
 
   private freeSeat() {
@@ -274,7 +283,7 @@ export class GameRoom {
 
       if (this.status === 'LOBBY') {
         // Даём время вернуться, потом освобождаем место
-        p.leaveTimer = setTimeout(() => void this.run(() => this.removeFromLobby(p)), this.t.lobbyGrace);
+        p.leaveTimer = setTimeout(() => void this.run(() => this.removeFromLobby(p)), this.lobbyGrace);
       } else if (this.status === 'PLAYING') {
         await this.handOverToBot(p);
       }
@@ -294,6 +303,7 @@ export class GameRoom {
         return;
       }
       if (this.status === 'PLAYING') {
+        p.left = true;
         await this.handOverToBot(p);
         await this.deps.store.updatePlayer(p.id, { leftAt: new Date() });
       }
@@ -607,8 +617,15 @@ export class GameRoom {
       () => void this.run(async () => {
         if (!this.humans.some((h) => h.connected)) await this.close('ABANDONED');
       }),
-      this.t.abandonGrace,
+      this.status === 'LOBBY' ? this.lobbyGrace : this.t.abandonGrace,
     );
+  }
+
+  // Игрок сейчас в этой комнате (не вышел сам) — чтобы вернуть его сюда при открытии игры
+  hasActivePlayer(userId: string) {
+    if (this.status !== 'LOBBY' && this.status !== 'PLAYING') return false;
+    const p = this.player(userId);
+    return Boolean(p && !p.left);
   }
 
   private cancelAbandon() {
