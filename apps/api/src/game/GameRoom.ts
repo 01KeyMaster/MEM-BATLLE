@@ -169,8 +169,8 @@ export class GameRoom {
         return ok;
       }
 
-      if (this.status === 'FINISHED') return err('Эта игра уже закончилась');
-      if (this.status !== 'LOBBY') return err('Игра уже идёт — дождись следующей');
+      if (this.status === 'FINISHED') return err('Эта игра уже закончилась — попроси новую ссылку');
+      if (this.status === 'PLAYING') return this.takeBotSeat(user);
       // Живой игрок вытесняет бота: боты только добивают стол до минимума
       const bot = this.players.findLast((p) => p.isBot);
       if (bot && this.players.length >= GAME.MIN_PLAYERS) {
@@ -203,6 +203,23 @@ export class GameRoom {
       this.changed();
       return ok;
     });
+  }
+
+  // Друг пришёл по ссылке, а игра уже идёт с ботами — садится на место бота
+  // (с его очками и картами). Вызывается внутри очереди run.
+  private async takeBotSeat(user: RoomUser): Promise<ActionResult> {
+    const bot = this.players.find((p) => p.isBot);
+    if (!bot) return err('Игра уже идёт и свободных мест нет — дождись следующей');
+    bot.userId = user.id;
+    bot.name = user.name;
+    bot.photoUrl = user.photoUrl;
+    bot.isBot = false;
+    bot.controlledByBot = false;
+    bot.connected = true;
+    await this.deps.store.updatePlayer(bot.id, { userId: user.id, isBot: false, botName: null });
+    this.cancelAbandon();
+    this.changed();
+    return ok;
   }
 
   // Сколько ждём отключившегося в лобби

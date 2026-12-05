@@ -159,7 +159,7 @@ test('вышел посреди игры — играет бот, вернулс
   room.dispose();
 });
 
-test('в начатую игру новый игрок не попадёт', async () => {
+test('в начатую игру без ботов новый игрок не попадёт', async () => {
   const { room } = makeRoom();
   await join3(room);
   await room.start('u1');
@@ -374,5 +374,25 @@ test('победа — когда ОДИН игрок набрал нужные 
   await round();
   await sleep(20);
   assert.equal(room.status, 'FINISHED', 'кто-то набрал 3 — конец');
+  room.dispose();
+});
+
+test('друг пришёл по ссылке посреди игры с ботами — садится на место бота', async () => {
+  const { room } = makeRoom({ timings: { ...botTimings, play: 60_000 } });
+  await room.join({ id: 'u1', name: 'u1', photoUrl: null });
+  await room.addBotsNow('u1');
+  await room.start('u1');
+  const botBefore = room.players.find((p) => p.isBot)!;
+  const handBefore = botBefore.hand.length;
+  assert.deepEqual(await room.join({ id: 'u2', name: 'Друг', photoUrl: null }), { ok: true });
+  const friend = room.snapshotFor('u2');
+  const me = friend.players.find((p) => p.id === friend.youId)!;
+  assert.equal(me.name, 'Друг');
+  assert.equal(me.isBot, false);
+  assert.equal(friend.hand.length, handBefore, 'получил карты бота');
+  assert.equal(room.players.filter((p) => p.isBot).length, 1, 'второй бот остался');
+  // Ботов больше нет — следующему места нет
+  await room.join({ id: 'u3', name: 'u3', photoUrl: null });
+  assert.equal((await room.join({ id: 'u4', name: 'u4', photoUrl: null })).ok, false);
   room.dispose();
 });

@@ -10,7 +10,16 @@ export interface GameStore {
   removePlayer(playerId: string): Promise<void>;
   updatePlayer(
     playerId: string,
-    data: { score?: number; controlledByBot?: boolean; leftAt?: Date | null; isWinner?: boolean },
+    data: {
+      score?: number;
+      controlledByBot?: boolean;
+      leftAt?: Date | null;
+      isWinner?: boolean;
+      // друг занял место бота
+      userId?: string;
+      isBot?: boolean;
+      botName?: string | null;
+    },
   ): Promise<void>;
   updateRoom(
     roomId: string,

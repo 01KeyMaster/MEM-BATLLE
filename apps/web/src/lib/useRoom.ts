@@ -29,6 +29,7 @@ export const useRoom = (code: string): RoomConnection => {
     let retryTimer: ReturnType<typeof setTimeout>;
     let pingTimer: ReturnType<typeof setInterval>;
     let errorTimer: ReturnType<typeof setTimeout>;
+    let joined = false; // получили хоть одно состояние комнаты
 
     const connect = () => {
       const socket = new WebSocket(wsUrl());
@@ -47,8 +48,15 @@ export const useRoom = (code: string): RoomConnection => {
       socket.onmessage = (event) => {
         const msg = JSON.parse(event.data as string) as ServerMessage;
         if (msg.type === 'room.state') {
+          joined = true;
           setState(msg.state);
           setClockOffset(msg.state.serverNow - Date.now());
+        } else if (msg.type === 'error' && !joined) {
+          // В комнату не пустили (закрылась, мест нет) — показываем причину, без автоскрытия
+          hapticNotify('error');
+          setClosed(msg.message);
+          stopped = true;
+          socket.close();
         } else if (msg.type === 'error') {
           hapticNotify('error');
           setError(msg.message);
